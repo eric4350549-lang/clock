@@ -23,7 +23,7 @@ body {
   font-family: inherit; font-size: 18px; line-height: 1.5; resize: none; outline: none;
   -webkit-appearance: none; appearance: none;
 }
-#noteInput:focus { border-color: #00F0FF; }
+#noteInput:focus, #tokenInput:focus { border-color: #00F0FF; }
 .btn {
   display: block; width: 100%; margin-top: 14px; padding: 0 12px; height: 56px; line-height: 54px;
   -webkit-box-sizing: border-box; box-sizing: border-box;
@@ -31,15 +31,24 @@ body {
   text-align: center; text-decoration: none;
   -webkit-appearance: none; appearance: none;
 }
-#btnSend  { background: #00F0FF; color: #001418; border: 1px solid #00F0FF; font-weight: 700; }
-#btnClear { background: transparent; color: #7FD8E0; border: 1px solid #1A3A4A; }
-#btnCheck { background: transparent; color: #7FD8E0; border: 1px solid #1A3A4A; height: 44px; line-height: 42px; font-size: 15px; display: none; }
+button.btn { line-height: normal; }
+#btnSend, #btnSave  { background: #00F0FF; color: #001418; border: 1px solid #00F0FF; font-weight: 700; }
+#btnClear, #lnkToken, #btnRemove { background: transparent; color: #7FD8E0; border: 1px solid #1A3A4A; }
+.btn[disabled] { opacity: .45; }
 #editStatus { min-height: 22px; margin-top: 16px; font-size: 14px; line-height: 1.6; letter-spacing: .06em; color: #7FD8E0; }
 #editStatus.bad { color: #FF7A66; }
-#manual { display: none; margin-top: 10px; padding: 10px 12px; border: 1px dashed #2F6F80; color: #E0F7FA; font-size: 16px; word-wrap: break-word; -webkit-user-select: text; user-select: text; }
+#setup { display: none; }
+.sh { color: #00F0FF; font-size: 16px; letter-spacing: .12em; margin: 4px 0 10px; }
+.sp { font-size: 14px; line-height: 1.8; color: #9ED8E0; margin: 0 0 6px; }
+.sp b { color: #E0F7FA; font-weight: 400; }
+#tokenInput {
+  display: block; width: 100%; margin: 14px 0 0; padding: 0 14px; height: 52px;
+  -webkit-box-sizing: border-box; box-sizing: border-box;
+  background: #04141A; color: #E0F7FA; border: 1px solid #1A3A4A; border-radius: 0;
+  font-family: inherit; font-size: 16px; outline: none; -webkit-appearance: none; appearance: none;
+}
+.elink { display: inline-block; margin-top: 18px; font-size: 13px; color: #2F6F80; text-decoration: underline; cursor: pointer; }
 .ehint { margin-top: 22px; font-size: 12px; line-height: 1.8; color: #2F6F80; }
-.ehint b { color: #7FD8E0; font-weight: 400; }
-.elink { display: inline-block; margin-top: 10px; font-size: 13px; color: #2F6F80; }
 </style>
 </head>
 <body>
@@ -47,48 +56,62 @@ body {
 <div id="edit">
   <div class="eh">// REMOTE NOTE</div>
   <div class="es">UPLINK &gt; ACER CLOCK</div>
-  <textarea id="noteInput" maxlength="1000" placeholder="每行一個待辦事項&#10;例如：&#10;14:00 開會&#10;買牛奶"></textarea>
-  <a id="btnSend" class="btn" href="#" target="_blank" rel="noopener">複製並前往 ntfy 發送</a>
-  <a id="btnClear" class="btn" href="#" target="_blank" rel="noopener">清空事項（恢復全螢幕時鐘）</a>
-  <a id="btnCheck" class="btn" href="#">檢查是否已送達平板</a>
-  <div id="editStatus"></div>
-  <div id="manual"></div>
-  <a id="lnkNtfy" class="elink" href="#" target="_blank" rel="noopener">只開啟 ntfy 發送頁（不複製）</a>
-  <div class="ehint">
-    <b>送出步驟</b><br>
-    1. 按上面「複製並前往 ntfy 發送」，內容會自動複製並開啟 ntfy 官方頁面。<br>
-    2. 點頁面下方輸入列右邊的「發送視窗」圖示（Show publish dialog）。<br>
-    3. 在 Message 欄長按 → 貼上，按 Send。<br>
-    4. 回到這一頁，會自動確認是否已送達；平板約 15 秒內更新。<br>
-    <br>
-    為什麼要這樣送：ntfy.sh 目前會擋掉「從別的網站直接發送」的請求，所以改由 ntfy 自己的頁面送出；平板讀取不受影響。<br>
-    平板規則：06:00–23:59 有內容時顯示「2/3 時鐘 + 1/3 待辦」；00:00–05:59 自動隱藏待辦並調暗。
+
+  <div id="setup">
+    <div class="sh">首次設定（只需做一次）</div>
+    <p class="sp">這支手機需要一把「只限 clock 專案」的權限碼，才能把待辦寫進去。</p>
+    <p class="sp"><b>① 按下面的按鈕</b>，會開啟 GitHub 並預填好名稱與權限。在那一頁：<br>
+      「Repository access」選 <b>Only select repositories</b> → 選 <b>clock</b>，然後拉到最下面按 <b>Generate token</b>（若要求輸入密碼請輸入）。</p>
+    <a id="lnkToken" class="btn" href="#" target="_blank" rel="noopener">① 建立權限碼（已預填）</a>
+    <p class="sp" style="margin-top:14px"><b>② 複製</b>那串 <b>github_pat_</b> 開頭的文字（只會顯示一次），回到這一頁貼上：</p>
+    <input id="tokenInput" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="貼上權限碼 github_pat_...">
+    <button id="btnSave" class="btn" type="button">② 儲存並測試</button>
+    <button id="btnRemove" class="btn" type="button" style="display:none">移除這支手機上的權限碼</button>
+    <a id="lnkBack" class="elink" style="display:none">返回編輯</a>
   </div>
+
+  <div id="main">
+    <textarea id="noteInput" maxlength="1000" placeholder="每行一個待辦事項&#10;例如：&#10;14:00 開會&#10;買牛奶"></textarea>
+    <button id="btnSend" class="btn" type="button">更新至平板</button>
+    <button id="btnClear" class="btn" type="button">清空事項（恢復全螢幕時鐘）</button>
+  </div>
+
+  <div id="editStatus"></div>
+  <a id="lnkSetup" class="elink">授權設定</a>
+  <div class="ehint">平板規則：06:00–23:59 有內容時顯示「2/3 時鐘 + 1/3 待辦」；00:00–05:59 自動隱藏待辦並調暗。送出後約 20–60 秒內平板會更新。</div>
 </div>
 
 <script>
 /* ================= CONFIG =================
-   TOPIC_ID 必須和平板那一頁（index.html）的 TOPIC_ID 相同。 */
-var TOPIC_ID    = "clk_645925dd2c85d1f01cec";
-var CLEAR_TOKEN = "CLEAR_NOTE"; /* 代表「清空」的特殊字串（平板端已認得） */
+   待辦寫在這個專案的 note.json，平板那一頁（index.html）從同一個網站讀它。 */
+var OWNER     = "eric4350549-lang";
+var REPO      = "clock";
+var BRANCH    = "main";
+var NOTE_FILE = "note.json";
 /* ========================================== */
 
 (function () {
   var LS_DRAFT = 'acerclock.draft';
-  var NTFY = 'https://ntfy.sh/' + encodeURIComponent(TOPIC_ID);
-  var WATCH_MS = 4000;          /* 送出後，每幾毫秒自動確認一次是否已送達 */
-  var WATCH_MAX_MS = 900000;    /* 最多自動確認 15 分鐘 */
+  var LS_TOKEN = 'acerclock.ghtoken';
+  var LS_TOKEN_AT = 'acerclock.ghtoken_at';
+  var API = 'https://api.github.com/repos/' + OWNER + '/' + REPO;
+  var TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new?name=clock-note' +
+    '&description=Desk+clock+note+editor+%28writes+note.json+only%29&target_name=' + OWNER + '&expires_in=365&contents=write';
+  var VERIFY_MS = 4000;          /* 寫入後，每幾毫秒檢查一次網站是否已發布新內容 */
+  var VERIFY_MAX_MS = 180000;    /* 最久檢查 3 分鐘 */
 
   function $(id) { return document.getElementById(id); }
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
   function trim(s) { return String(s).replace(/^\s+|\s+$/g, ''); }
   function lsGet(k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { window.localStorage.setItem(k, v); } catch (e) {} }
+  function lsDel(k) { try { window.localStorage.removeItem(k); } catch (e) {} }
   function hhmm() { var d = new Date(new Date().getTime() + 480 * 60000); return pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes()); }
+  function b64utf8(s) { return window.btoa(unescape(encodeURIComponent(s))); }
 
-  /* XHR；cb(status, text)，status 為 0 代表網路錯誤或逾時 */
-  function request(method, url, body, cb) {
-    var xhr = null, done = false, timer = null;
+  /* XHR；cb(status, text)，status 為 0 代表網路錯誤或逾時；headers 可省略 */
+  function request(method, url, headers, body, cb) {
+    var xhr = null, done = false, timer = null, k;
     function finish(status, text) {
       if (done) { return; }
       done = true;
@@ -99,157 +122,196 @@ var CLEAR_TOKEN = "CLEAR_NOTE"; /* 代表「清空」的特殊字串（平板端
     try {
       xhr = new XMLHttpRequest();
       xhr.open(method, url, true);
+      for (k in headers) { if (headers.hasOwnProperty(k)) { xhr.setRequestHeader(k, headers[k]); } }
       xhr.onreadystatechange = function () {
         if (xhr.readyState === 4) { finish(xhr.status, xhr.responseText || ''); }
       };
       timer = setTimeout(function () {
         try { xhr.abort(); } catch (e) {}
         finish(0, '');
-      }, 12000);
+      }, 15000);
       xhr.send(body === null ? null : body);
     } catch (e) {
       finish(0, '');
     }
   }
 
-  /* ntfy 的 /json 回傳是「一行一個 JSON」；取時間最新的 message 事件 */
-  function parseLatest(text) {
-    var lines = String(text).split('\n'), latest = null, i, line, obj;
-    for (i = 0; i < lines.length; i++) {
-      line = trim(lines[i]);
-      if (line === '') { continue; }
-      try { obj = JSON.parse(line); } catch (e) { continue; }
-      if (obj && obj.event === 'message' && typeof obj.message === 'string') {
-        if (latest === null || (obj.time || 0) >= (latest.time || 0)) { latest = obj; }
-      }
-    }
-    return latest;
-  }
-
-  /* 同步複製（必須在點擊事件裡直接呼叫，iOS 才允許）；成功回傳 true */
-  function copyText(text) {
-    var t = null, ok = false;
-    try {
-      t = document.createElement('textarea');
-      t.value = text;
-      t.setAttribute('readonly', '');
-      t.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;font-size:16px;';
-      document.body.appendChild(t);
-      t.focus();
-      t.select();
-      try { t.setSelectionRange(0, text.length); } catch (e1) {}
-      ok = document.execCommand('copy') === true;
-    } catch (e) {
-      ok = false;
-    }
-    try { if (t && t.parentNode) { t.parentNode.removeChild(t); } } catch (e2) {}
-    return ok;
+  function parseJson(text) { try { return JSON.parse(String(text)); } catch (e) { return null; } }
+  function noteUrl() { return location.pathname.replace(/[^\/]*$/, '') + NOTE_FILE + '?_=' + new Date().getTime(); }
+  function gh(method, path, body, cb) {
+    var h = { 'Authorization': 'Bearer ' + (lsGet(LS_TOKEN) || '') };
+    if (body !== null) { h['Content-Type'] = 'application/json'; }
+    request(method, API + path, h, body === null ? null : JSON.stringify(body), cb);
   }
 
   var ta = $('noteInput'), st = $('editStatus'), bSend = $('btnSend'), bClear = $('btnClear');
-  var bCheck = $('btnCheck'), manual = $('manual'), lnk = $('lnkNtfy');
-  var dirty = false, pending = null, checking = false, watchTimer = null;
+  var bSave = $('btnSave'), bRemove = $('btnRemove'), tokenIn = $('tokenInput'), lnkToken = $('lnkToken'), lnkSetup = $('lnkSetup');
+  var setup = $('setup'), main = $('main'), lnkBack = $('lnkBack');
+  var dirty = false, busy = false, verifyId = 0;
 
   function say(msg, bad) { st.textContent = msg; st.className = bad ? 'bad' : ''; }
-  function stopWatch() { if (watchTimer) { clearInterval(watchTimer); watchTimer = null; } }
 
-  bSend.href = NTFY; bClear.href = NTFY; lnk.href = NTFY;
-  var draft = lsGet(LS_DRAFT);
-  if (draft) { ta.value = draft; }
-  ta.oninput = function () { dirty = true; lsSet(LS_DRAFT, ta.value); };
+  /* ---------- 權限碼 ---------- */
+  function hasToken() { return trim(lsGet(LS_TOKEN) || '') !== ''; }
+  function showMode(forceSetup) {
+    var tok = hasToken(), s = forceSetup || !tok;
+    setup.style.display = s ? 'block' : 'none';
+    main.style.display = s ? 'none' : 'block';
+    bRemove.style.display = tok ? 'block' : 'none';
+    lnkBack.style.display = (s && tok) ? 'inline-block' : 'none';
+    lnkSetup.style.display = s ? 'none' : 'inline-block';
+  }
+  lnkToken.href = TOKEN_URL;
 
-  /* 回到本頁時，向 ntfy 讀取最新內容，確認剛才貼上送出的內容有沒有到雲端（讀取不受 ntfy 的封鎖影響） */
-  function checkDelivered(manualTap) {
-    if (!pending || checking) { return; }
-    checking = true;
-    request('GET', NTFY + '/json?poll=1&since=all&_=' + new Date().getTime(), null, function (status, text) {
-      var latest;
-      checking = false;
-      if (!pending) { return; }
-      if (status !== 200) {
-        if (manualTap) { say('讀取雲端失敗（' + (status ? 'HTTP ' + status : '無網路') + '），請稍後再按一次', true); }
-        return;
+  function explain(status, action) {   /* GitHub 回應 → 中文原因 */
+    if (status === 0) { return '無網路，請稍後再試'; }
+    if (status === 401) { return '權限碼無效或已過期，請按下方「授權設定」重新建立'; }
+    if (status === 403) { return '權限不足或被暫時限流（HTTP 403），請稍後再試；若持續發生請重新建立權限碼'; }
+    if (status === 404) { return '找不到 ' + REPO + ' 專案或權限碼沒有選到這個專案（HTTP 404），請重新建立權限碼'; }
+    return action + '失敗（HTTP ' + status + '）';
+  }
+
+  bSave.onclick = function () {
+    var t = trim(tokenIn.value);
+    if (t === '') { say('請先貼上權限碼', true); return; }
+    if (busy) { return; }
+    busy = true; bSave.disabled = true; say('測試中...', false);
+    lsSet(LS_TOKEN, t);
+    gh('GET', '', null, function (status, text) {
+      var j = parseJson(text);
+      busy = false; bSave.disabled = false;
+      if (status === 200 && j && j.permissions && j.permissions.push) {
+        lsSet(LS_TOKEN_AT, String(new Date().getTime()));
+        tokenIn.value = '';
+        say('✓ 權限碼可用，已儲存在這支手機', false);
+        showMode(false);
+        loadCloud();
+      } else if (status === 200) {
+        lsDel(LS_TOKEN);
+        say('這支權限碼沒有寫入權限：建立時請把 Contents 設為 Read and write', true);
+        showMode(true);
+      } else {
+        lsDel(LS_TOKEN);
+        say(explain(status, '測試'), true);
+        showMode(true);
       }
-      latest = parseLatest(text);
-      if (latest && trim(latest.message) === pending.payload && (latest.time || 0) >= Math.floor(pending.at / 1000) - 120) {
-        say('✓ ' + (pending.clear ? '已清空' : '已更新') + ' ' + hhmm() + '　平板約 15 秒內更新', false);
-        pending = null;
-        bCheck.style.display = 'none';
-        stopWatch();
-      } else if (manualTap) {
-        say('還沒看到新內容。請確認已在 ntfy 頁面貼上並按下 Send，再按一次檢查', true);
-      }
+    });
+  };
+  bRemove.onclick = function () {
+    lsDel(LS_TOKEN); lsDel(LS_TOKEN_AT);
+    say('已移除這支手機上的權限碼', false);
+    showMode(true);
+  };
+  lnkSetup.onclick = function () { showMode(true); return false; };
+  lnkBack.onclick = function () { showMode(false); return false; };
+
+  /* ---------- 讀取目前內容 ---------- */
+  function loadCloud() {
+    request('GET', noteUrl(), {}, null, function (status, text) {
+      var j;
+      if (status !== 200 || dirty) { return; }
+      j = parseJson(text);
+      if (!j || typeof j.text !== 'string') { return; }
+      ta.value = trim(j.text);
+      lsSet(LS_DRAFT, ta.value);
+      say('已載入雲端目前內容', false);
     });
   }
 
-  function startWatch() {
-    var t0 = new Date().getTime();
-    stopWatch();
-    bCheck.style.display = 'block';
-    watchTimer = setInterval(function () {
-      if (!pending || new Date().getTime() - t0 > WATCH_MAX_MS) { stopWatch(); return; }
-      if (document.hidden) { return; }
-      checkDelivered(false);
-    }, WATCH_MS);
-  }
-
-  function noDefault(ev) {
-    if (ev && ev.preventDefault) { ev.preventDefault(); }
-    return false;
-  }
-
-  /* 按下「複製並前往」：先同步複製，成功才放行連結（開啟 ntfy 官方發送頁） */
-  function go(payload, clear, ev) {
-    var ok = copyText(payload), viaApi = false;
-    manual.style.display = 'none';
-    if (!ok) {
-      try {
-        if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(payload); viaApi = true; }
-      } catch (e) { viaApi = false; }
+  /* ---------- 寫入 ---------- */
+  function startVerify(t) {   /* 寫入後等網站發布，確認平板讀得到 */
+    var id = ++verifyId, t0 = new Date().getTime();
+    function tick() {
+      if (id !== verifyId) { return; }
+      request('GET', noteUrl(), {}, null, function (status, text) {
+        var j;
+        if (id !== verifyId) { return; }
+        j = status === 200 ? parseJson(text) : null;
+        if (j && j.t === t) {
+          say('✓ 已更新 ' + hhmm() + '　平板約 15 秒內顯示', false);
+        } else if (new Date().getTime() - t0 > VERIFY_MAX_MS) {
+          say('已寫入 GitHub，但網站發布比較慢；平板稍後會自動更新', false);
+        } else {
+          setTimeout(tick, VERIFY_MS);
+        }
+      });
     }
-    if (!ok && !viaApi) {
-      manual.textContent = payload;
-      manual.style.display = 'block';
-      say('自動複製失敗：請長按上方虛線框內的文字 → 全選 → 拷貝，再按「只開啟 ntfy 發送頁」', true);
-      return noDefault(ev);
-    }
-    pending = { payload: payload, clear: clear, at: new Date().getTime() };
-    say((ok ? '✓ 已複製' : '已嘗試複製（若貼上是空的，請回此頁再按一次）') +
-        '。到 ntfy 頁：點輸入列右邊的「發送視窗」圖示 → Message 欄貼上 → Send', false);
-    startWatch();
-    return true;
+    setTimeout(tick, VERIFY_MS);
   }
 
-  bSend.onclick = function (ev) {
+  function writeNote(text, okMsg) {
+    var payload = { t: new Date().getTime(), text: text };
+    var content = b64utf8(JSON.stringify(payload) + '\n');
+    var path = '/contents/' + NOTE_FILE;
+    var tries = 0;
+    function fail(status, action) {
+      busy = false; bSend.disabled = false; bClear.disabled = false;
+      say(explain(status, action), true);
+    }
+    function put(sha) {
+      var body = { message: 'note ' + hhmm(), content: content, branch: BRANCH };
+      if (sha) { body.sha = sha; }
+      gh('PUT', path, body, function (status) {
+        if (status === 200 || status === 201) {
+          busy = false; bSend.disabled = false; bClear.disabled = false;
+          say(okMsg + '，等待網站發布...', false);
+          startVerify(payload.t);
+        } else if ((status === 409 || status === 422) && tries < 2) {
+          tries += 1; lookup();   /* 內容剛被別處改過：重新取得最新版本再寫一次 */
+        } else {
+          fail(status, '寫入');
+        }
+      });
+    }
+    function lookup() {
+      gh('GET', path + '?ref=' + encodeURIComponent(BRANCH) + '&_=' + new Date().getTime(), null, function (status, text) {
+        var j;
+        if (status === 200) {
+          j = parseJson(text);
+          if (j && typeof j.sha === 'string') { put(j.sha); } else { fail(500, '讀取'); }
+        } else if (status === 404) {
+          put(null);   /* 還沒有 note.json：第一次寫入，建立新檔 */
+        } else {
+          fail(status, '讀取');
+        }
+      });
+    }
+    lookup();
+  }
+
+  function send(text, okMsg) {
+    if (busy) { return; }
+    if (!hasToken()) { say('請先完成授權設定', true); showMode(true); return; }
+    busy = true; bSend.disabled = true; bClear.disabled = true;
+    verifyId += 1;
+    say('SENDING...', false);
+    writeNote(text, okMsg);
+  }
+
+  ta.oninput = function () { dirty = true; lsSet(LS_DRAFT, ta.value); };
+  bSend.onclick = function () {
     var t = trim(ta.value);
-    if (t === '') { ta.value = ''; lsSet(LS_DRAFT, ''); return go(CLEAR_TOKEN, true, ev); }
-    return go(t, false, ev);
+    if (t === '') { ta.value = ''; lsSet(LS_DRAFT, ''); send('', '✓ 已清空'); }
+    else { send(t, '✓ 已送出'); }
   };
-  bClear.onclick = function (ev) {
+  bClear.onclick = function () {
     ta.value = '';
     lsSet(LS_DRAFT, '');
-    return go(CLEAR_TOKEN, true, ev);
+    send('', '✓ 已清空');
   };
-  bCheck.onclick = function (ev) { checkDelivered(true); return noDefault(ev); };
 
-  function onBack() { if (!document.hidden) { checkDelivered(false); } }
-  if (document.addEventListener) {
-    document.addEventListener('visibilitychange', onBack, false);
-    window.addEventListener('focus', onBack, false);
-    window.addEventListener('pageshow', onBack, false);
-  }
-
-  /* 開啟時載入雲端目前內容（若已過期則沿用本機草稿） */
-  request('GET', NTFY + '/json?poll=1&since=all&_=' + new Date().getTime(), null, function (status, text) {
-    var latest, m;
-    if (status !== 200 || dirty) { return; }
-    latest = parseLatest(text);
-    if (!latest) { return; }
-    m = trim(latest.message);
-    ta.value = (m === CLEAR_TOKEN) ? '' : m;
-    lsSet(LS_DRAFT, ta.value);
-    say('已載入雲端目前內容', false);
-  });
+  /* ---------- 開啟時 ---------- */
+  (function init() {
+    var draft = lsGet(LS_DRAFT), at = parseInt(lsGet(LS_TOKEN_AT) || '0', 10);
+    if (draft) { ta.value = draft; }
+    showMode(false);
+    if (hasToken()) {
+      loadCloud();
+      if (at > 0 && new Date().getTime() - at > 330 * 86400000) { say('權限碼快到期了（一年期），請在到期前按「授權設定」重新建立', true); }
+    } else {
+      say('第一次使用：請先完成下方的授權設定', false);
+    }
+  })();
 })();
 </script>
 </body>

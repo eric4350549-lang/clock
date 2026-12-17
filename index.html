@@ -94,31 +94,6 @@ body {
 .item { position: relative; padding-left: 1.15em; margin-bottom: .75em; line-height: 1.35; word-wrap: break-word; }
 .item:before { content: ""; position: absolute; left: 0; top: .5em; width: .42em; height: .42em; border: 1px solid #00F0FF; background: rgba(0,240,255,.25); }
 
-/* ---------- phone: edit panel ---------- */
-html.edit, body.edit { height: auto; min-height: 100%; overflow: auto; -webkit-user-select: auto; user-select: auto; }
-#edit { display: none; max-width: 560px; margin: 0 auto; padding: 22px 16px 48px; -webkit-box-sizing: border-box; box-sizing: border-box; }
-.eh { color: #00F0FF; font-size: 22px; letter-spacing: .28em; font-weight: 300; text-shadow: 0 0 14px rgba(0,240,255,.35); }
-.es { color: #2F6F80; font-size: 12px; letter-spacing: .2em; margin: 6px 0 18px; padding-bottom: 12px; border-bottom: 1px solid #1A3A4A; }
-#noteInput {
-  display: block; width: 100%; height: 280px; margin: 0; padding: 14px;
-  -webkit-box-sizing: border-box; box-sizing: border-box;
-  background: #04141A; color: #E0F7FA; border: 1px solid #1A3A4A; border-radius: 0;
-  font-family: inherit; font-size: 18px; line-height: 1.5; resize: none; outline: none;
-  -webkit-appearance: none; appearance: none;
-}
-#noteInput:focus { border-color: #00F0FF; }
-.btn {
-  display: block; width: 100%; margin-top: 14px; padding: 0 12px; height: 56px;
-  -webkit-box-sizing: border-box; box-sizing: border-box;
-  font-family: inherit; font-size: 18px; letter-spacing: .08em; border-radius: 0; cursor: pointer;
-  -webkit-appearance: none; appearance: none;
-}
-#btnSend  { background: #00F0FF; color: #001418; border: 1px solid #00F0FF; font-weight: 700; }
-#btnClear { background: transparent; color: #7FD8E0; border: 1px solid #1A3A4A; }
-.btn[disabled] { opacity: .45; }
-#editStatus { min-height: 22px; margin-top: 16px; font-size: 14px; letter-spacing: .06em; color: #7FD8E0; }
-#editStatus.bad { color: #FF7A66; }
-.ehint { margin-top: 22px; font-size: 12px; line-height: 1.7; color: #2F6F80; }
 </style>
 </head>
 <body>
@@ -150,24 +125,11 @@ html.edit, body.edit { height: auto; min-height: 100%; overflow: auto; -webkit-u
   </div>
 </div>
 
-<!-- ===== phone editor (?edit=1) ===== -->
-<div id="edit">
-  <div class="eh">// REMOTE NOTE</div>
-  <div class="es">UPLINK &gt; ACER CLOCK</div>
-  <textarea id="noteInput" maxlength="1000" placeholder="每行一個待辦事項&#10;例如：&#10;14:00 開會&#10;買牛奶"></textarea>
-  <button id="btnSend" class="btn" type="button">更新至平板</button>
-  <button id="btnClear" class="btn" type="button">清空事項（恢復全螢幕時鐘）</button>
-  <div id="editStatus"></div>
-  <div class="ehint">平板規則：06:00–23:59 有內容時顯示「2/3 時鐘 + 1/3 待辦」；00:00–05:59 自動隱藏待辦並調暗。送出後約 15 秒內平板會更新。</div>
-</div>
-
 <script>
 /* ================= CONFIG（只需要改這裡）=================
-   TOPIC_ID：小寫英文 / 數字 / 底線 / 減號，最長 64 字元。
-   取一串別人猜不到的字，它就是這個頻道唯一的「密碼」。 */
-var TOPIC_ID    = "clk_645925dd2c85d1f01cec";
+   待辦內容存在同一個網站的 note.json（手機的編輯頁 edit.html 會寫入它）。 */
+var NOTE_FILE   = "note.json";
 var POLL_MS     = 15000;        /* 平板輪詢間隔（毫秒），請勿低於 10000 */
-var CLEAR_TOKEN = "CLEAR_NOTE"; /* 代表「清空」的特殊字串 */
 var NIGHT_FROM  = 0;            /* 夜間模式起（含）：00:00 */
 var NIGHT_TO    = 6;            /* 夜間模式迄（不含）：06:00 */
 var PEEK_MS     = 20000;        /* 夜間點「TASKS」按鈕後，臨時顯示待辦的秒數（毫秒） */
@@ -186,7 +148,6 @@ var CLOCK_STALE_MS = 600000;    /* 超過 10 分鐘沒校時成功，標籤改�
 
 (function () {
   var LS_NOTE  = 'acerclock.note';
-  var LS_DRAFT = 'acerclock.draft';
   var LS_WX    = 'acerclock.wx';
   var DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 
@@ -198,7 +159,8 @@ var CLOCK_STALE_MS = 600000;    /* 超過 10 分鐘沒校時成功，標籤改�
   function lsSet(k, v) { try { window.localStorage.setItem(k, v); } catch (e) {} }
   function viewW() { return window.innerWidth || document.documentElement.clientWidth || 1280; }
   function viewH() { return window.innerHeight || document.documentElement.clientHeight || 800; }
-  function topicUrl(https) { return (https ? 'https://' : 'http://') + 'ntfy.sh/' + encodeURIComponent(TOPIC_ID); }
+  /* note.json 與本頁同網站、同協定、同資料夾；加上時間參數避免被快取 */
+  function noteUrl() { return location.pathname.replace(/[^\/]*$/, '') + NOTE_FILE + '?_=' + new Date().getTime(); }
 
   /* 傳統 XHR；cb(status, text, xhr)，status 為 0 代表網路錯誤或逾時 */
   function request(method, url, body, cb) {
@@ -235,18 +197,12 @@ var CLOCK_STALE_MS = 600000;    /* 超過 10 分鐘沒校時成功，標籤改�
   function nowMs() { return new Date().getTime() + clockOffset; }
   function tw() { return new Date(nowMs() + TZ_MIN * 60000); }   /* 以 getUTC* 讀取即為台北時間 */
 
-  /* ntfy 的 /json 回傳是「一行一個 JSON」；取時間最新的 message 事件 */
-  function parseLatest(text) {
-    var lines = String(text).split('\n'), latest = null, i, line, obj;
-    for (i = 0; i < lines.length; i++) {
-      line = trim(lines[i]);
-      if (line === '') { continue; }
-      try { obj = JSON.parse(line); } catch (e) { continue; }
-      if (obj && obj.event === 'message' && typeof obj.message === 'string') {
-        if (latest === null || (obj.time || 0) >= (latest.time || 0)) { latest = obj; }
-      }
-    }
-    return latest;
+  /* note.json 格式：{"t":毫秒時間戳,"text":"內容"}；text 為空字串＝清空；格式不對回傳 null */
+  function parseNote(text) {
+    var obj;
+    try { obj = JSON.parse(String(text)); } catch (e) { return null; }
+    if (!obj || typeof obj.text !== 'string') { return null; }
+    return obj;
   }
 
   /* =====================================================
@@ -320,13 +276,11 @@ var CLOCK_STALE_MS = 600000;    /* 超過 10 分鐘沒校時成功，標籤改�
   function initTablet() {
     var stage = $('stage'), timeEl = $('time'), dateEl = $('date'), syncEl = $('sync');
     var noteBody = $('noteBody'), noteTitle = $('noteTitle');
-    var note = trim(lsGet(LS_NOTE) || '');   /* 目前待辦（本機保存，ntfy 只快取 12 小時） */
+    var note = trim(lsGet(LS_NOTE) || '');   /* 目前待辦（本機保存，連不上網站時照樣顯示） */
     var peekBtn = $('peekBtn'), peekLbl = $('peekLbl'), peekCnt = $('peekCnt');
     var splitOn = null, nightOn = null, peekOn = null, syncKey = null;
     var peek = false, peekTimer = null, noteCount = 0;   /* peek：夜間臨時查看待辦 */
     var lastTime = '', lastDate = '';
-    var useHttps = (location.protocol === 'https:');  /* 先用頁面同樣的協定；失敗時會自動改試另一種 */
-    var quick = false;                                /* 剛換過協定：稍後立刻再試一次 */
     var wxBox = $('wx'), wxIconEl = $('wxIcon'), wxMainEl = $('wxMain'), wxSubEl = $('wxSub');
     var wx = null, wxErr = '', wxSig = null, wxTimer = null, wxBusy = false, wxFetchDay = '';
     var wxHttps = (location.protocol === 'https:'), wxQuick = false;
@@ -625,36 +579,29 @@ var CLOCK_STALE_MS = 600000;    /* 超過 10 分鐘沒校時成功，標籤改�
       window.addEventListener('online', onWake, false);
     }
 
-    /* ---- 輪詢 ntfy：每 POLL_MS 一次，上一次結束後才排下一次 ---- */
+    /* ---- 輪詢 note.json：每 POLL_MS 一次，上一次結束後才排下一次 ---- */
     function poll() {
-      var url = topicUrl(useHttps) + '/json?poll=1&since=all&_=' + new Date().getTime();
-      request('GET', url, null, function (status, text) {
-        var latest, msg;
+      request('GET', noteUrl(), null, function (status, text) {
+        var obj;
         try {
           if (status === 200) {
-            quick = false;
-            setSync(true);
-            latest = parseLatest(text);
-            /* 伺服器沒有訊息（超過 12 小時被清掉）時，保留本機已有的內容 */
-            if (latest) {
-              msg = trim(latest.message);
-              setNote(msg === CLEAR_TOKEN ? '' : msg);
+            obj = parseNote(text);
+            if (obj) {
+              setSync(true);
+              setNote(trim(obj.text));
+            } else {
+              setSync(false, 'BAD DATA');   /* 檔案內容不是預期的格式：保留目前顯示的內容 */
             }
+          } else if (status === 404) {
+            setSync(true);                  /* 網站正常，只是還沒有人寫過待辦：保留本機已有的內容 */
           } else {
             setSync(false, status === 0 ? 'NET' : 'HTTP ' + status);
-            if (status === 0) {
-              /* 連不上（舊裝置常見：不信任 ntfy.sh 的 https 憑證）→ 換另一種協定，1.5 秒後立刻再試一次 */
-              useHttps = !useHttps;
-              quick = !quick;
-            } else {
-              quick = false;
-            }
           }
           renderClock();
           applyMode();
         } catch (e) { noteErr('poll', e); }
         try { ensureAlive(); } catch (e2) {}
-        setTimeout(poll, quick ? 1500 : POLL_MS);   /* 不論上面有沒有出錯，下一次輪詢一定會排上 */
+        setTimeout(poll, POLL_MS);   /* 不論上面有沒有出錯，下一次輪詢一定會排上 */
       });
     }
 
@@ -707,69 +654,9 @@ var CLOCK_STALE_MS = 600000;    /* 超過 10 分鐘沒校時成功，標籤改�
     poll();
   }
 
-  /* =====================================================
-     手機控制面板（?edit=1）
-     ===================================================== */
-  function initEdit() {
-    var ta = $('noteInput'), st = $('editStatus'), bSend = $('btnSend'), bClear = $('btnClear');
-    var dirty = false, busy = false;
-    var postUrl = 'https://ntfy.sh/' + encodeURIComponent(TOPIC_ID);
-    var draft = lsGet(LS_DRAFT);
-
-    document.documentElement.className = 'edit';
-    document.body.className = 'edit';
-    $('edit').style.display = 'block';
-    if (draft) { ta.value = draft; }
-
-    function say(msg, bad) { st.textContent = msg; st.className = bad ? 'bad' : ''; }
-    function hhmm() { var d = tw(); return pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes()); }
-
-    function send(text, okMsg) {
-      if (busy) { return; }
-      busy = true;
-      bSend.disabled = true;
-      bClear.disabled = true;
-      say('SENDING...', false);
-      request('POST', postUrl, text, function (status) {
-        busy = false;
-        bSend.disabled = false;
-        bClear.disabled = false;
-        if (status === 200) {
-          say(okMsg + ' ' + hhmm() + '　平板約 15 秒內更新', false);
-        } else {
-          say('傳送失敗（' + (status ? 'HTTP ' + status : '無網路') + '），請稍後再試', true);
-        }
-      });
-    }
-
-    ta.oninput = function () { dirty = true; lsSet(LS_DRAFT, ta.value); };
-
-    bSend.onclick = function () {
-      var t = trim(ta.value);
-      if (t === '') { ta.value = ''; lsSet(LS_DRAFT, ''); send(CLEAR_TOKEN, '✓ 已清空'); }
-      else { send(t, '✓ 已更新'); }
-    };
-    bClear.onclick = function () {
-      ta.value = '';
-      lsSet(LS_DRAFT, '');
-      send(CLEAR_TOKEN, '✓ 已清空');
-    };
-
-    /* 開啟時載入雲端目前內容（若已過期則沿用本機草稿） */
-    request('GET', postUrl + '/json?poll=1&since=all&_=' + new Date().getTime(), null, function (status, text) {
-      var latest, m;
-      if (status !== 200 || dirty) { return; }
-      latest = parseLatest(text);
-      if (!latest) { return; }
-      m = trim(latest.message);
-      ta.value = (m === CLEAR_TOKEN) ? '' : m;
-      lsSet(LS_DRAFT, ta.value);
-      say('已載入雲端目前內容', false);
-    });
-  }
-
   /* ---------- entry ---------- */
-  if (/[?&]edit=1(&|$)/.test(location.search)) { initEdit(); } else { initTablet(); }
+  /* 舊的手機書籤（?edit=1）自動轉到新的編輯頁 */
+  if (/[?&]edit=1(&|$)/.test(location.search)) { location.replace('edit.html'); } else { initTablet(); }
 })();
 </script>
 </body>
