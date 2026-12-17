@@ -282,7 +282,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visibl
 .row2 .btn { align-self: flex-end; flex: none; }
 .warnnote { margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--coral-soft); font-size: 13.5px; line-height: 1.5; }
 
-.toast { position: fixed; z-index: 80; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px); opacity: 0; max-width: calc(100% - 40px); padding: 11px 18px; border-radius: 999px; background: var(--ink); color: var(--sheet); font-size: 14.5px; font-weight: 600; pointer-events: none; transition: opacity .2s, transform .25s; }
+.toast { position: fixed; z-index: 80; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px); opacity: 0; width: max-content; max-width: calc(100% - 40px); padding: 11px 18px; border-radius: 999px; background: var(--ink); color: var(--sheet); font-size: 14.5px; font-weight: 600; pointer-events: none; transition: opacity .2s, transform .25s; }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
 .toast.act { display: flex; align-items: center; gap: 16px; padding-right: 14px; }
 .toast.act.on { pointer-events: auto; }
@@ -527,7 +527,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visibl
     });
   }
   // 讀取與寫入共用：params 會一起帶在網址上（金鑰 k 一律附上）
-  // opts.ms：等多久（預設 25 秒）；opts.slow：動作可能做很久（待辦要連 ntfy，偶爾會卡一分鐘），逾時時不要再用 JSONP 重送一次
+  // opts.ms：等多久（預設 25 秒）；opts.slow：動作可能做很久，逾時時不要再用 JSONP 重送一次
   function call(cfg, params, opts) {
     var q = Object.keys(params || {}).map(function (k) { return encodeURIComponent(k) + "=" + encodeURIComponent(params[k]); }).join("&");
     var url = cfg.api + (cfg.api.indexOf("?") < 0 ? "?" : "&") + "k=" + encodeURIComponent(cfg.k) + (q ? "&" + q : ""), ms = opts && opts.ms;
@@ -817,30 +817,33 @@ a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visibl
     else { td.items.splice(at, 0, todoText(raw)); if (full) { td.items.pop(); td.more++; } }
     td.total++;
   }
-  function todoApply(td) { if (td && state.data) { if (!td.src && state.data.todo && state.data.todo.src) td.src = state.data.todo.src; state.data.todo = td; saveCache(); } }   // 舊版後端沒回清單位址時，沿用已知的
+  function todoApply(td) { if (td && state.data) { state.data.todo = td; saveCache(); } }
   function todoErr(e) {
     var c = e && e.code;
     if (c === "unauthorized") return "金鑰不正確，沒有同步";
-    if (c === "busy") return "同步忙碌中，已還原。請再試一次";
+    if (c === "no_token") return "還沒授權寫入待辦";
+    if (c === "auth") return "授權已失效，已還原";
+    if (c === "conflict") return "清單剛被別處改過，已還原。請再試一次";
     if (c === "sync_failed") return "同步失敗，已還原。稍後再試";
-    if (c === "bad_action" || c === "no_todo") return "後端還不支援待辦同步，請先更新 Apps Script";
     if (c === "too_long") return "待辦太長，沒有加入";
     if (e && e.message === "timeout") return "回應太慢，已還原。稍後會自動再確認一次";
     return "沒有連上，已還原。請確認網路後再試";
   }
-  // 後端偶爾忙（要等前一個動作）：同一個動作（同一個編號）等一下再送，最多 3 次；編號讓重送不會做兩次
-  function todoCall(params, tries) {
-    return call(state.cfg, params, { ms: 100000, slow: true }).catch(function (e) {
-      if (e && e.code === "busy" && tries > 1) return new Promise(function (res) { setTimeout(res, 2500); }).then(function () { return todoCall(params, tries - 1); });
-      throw e;
-    });
+  // 失敗提示；缺授權時附一個「前往授權」按鈕，直接開時鐘編輯頁
+  function todoFail(e) {
+    var c = e && e.code;
+    if (c === "no_token" || c === "auth") toast(todoErr(e), { label: "前往授權", fn: function () { location.href = new URL("../edit.html", location.href).href; } });
+    else toast(todoErr(e));
   }
-  // ---- 手機直接讀寫共用清單：和 clock 編輯頁同一條路（讀最新一則、改完整份、再貼回去），不經過 Apps Script ----
-  // Apps Script 連 ntfy 常卡一兩分鐘、或被限流（它的 IP 是大家共用的）；手機自己連線通常 1～2 秒。
-  // 整理文字的規則必須和後端 Code.gs 的 todoRemove_ / todoInsert_ 完全一致。
-  var NOTE_MAX = 1000, KEY_LEN = 40, CLEAR_TOKEN = "CLEAR_NOTE";
+  // ---- 待辦就是 clock 網站上的 note.json：{"t": 毫秒, "text": "每行一項"}（平板每 15 秒讀它；手機編輯頁用 GitHub 授權寫它）----
+  // 讀：同一個網站，不必經過 Apps Script，也不需要授權。寫：用編輯頁存在這個瀏覽器裡的授權碼（acerclock.ghtoken），
+  // 讀最新版 → 只改目標那一行 → 帶著版本號寫回；中間若被別處改過就重來，絕不會用舊內容蓋掉。
+  var GH = { api: "https://api.github.com/repos/eric4350549-lang/clock", file: "note.json", branch: "main", tokenKey: "acerclock.ghtoken" };
+  var NOTE_MAX = 1000, KEY_LEN = 40, WRITE_GRACE_MS = 300000;
+  function codeErr(code, data) { var e = new Error(code); e.code = code; if (data) e.data = data; return e; }
   function nStrip(ln) { var t = String(ln).trim(); return t.replace(/^(?:[-*•·]|\d+[.)])\s+/, "").trim() || t; }
   function nRefs(note) { var lines = String(note || "").split(/\r?\n/), refs = []; lines.forEach(function (ln, k) { if (ln.trim()) refs.push(k); }); return { lines: lines, refs: refs }; }
+  // 完成（移除）畫面上的一項：位置對得上就移除那一行；位置變了就用文字找最近的同名項目；都找不到回 null（不會誤刪別的）
   function nRemove(note, i, t) {
     var r = nRefs(note), n = parseInt(i, 10), want = String(t || "").trim().slice(0, KEY_LEN), at = -1;
     if (isNaN(n) || !want) return null;
@@ -859,82 +862,116 @@ a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visibl
     var out = r.lines.join("\n").replace(/^\s+|\s+$/g, "");
     return out.length > NOTE_MAX ? { tooLong: true } : { note: out };
   }
-  function nView(note, src) {   // 與後端 buildTodo 相同
-    var items = [];
+  // 與後端 buildTodo 相同。t：note.json 的寫入時間；w：這支手機寫入的時間（只在自己剛寫過時才有）
+  function nView(note, t, w) {
+    var items = [], v;
     String(note || "").split(/\r?\n/).forEach(function (ln) { ln = ln.trim(); if (ln) items.push(nStrip(ln)); });
-    return { items: items.slice(0, TODO_SHOW).map(function (t) { return t.length <= 60 ? t : t.slice(0, 59).replace(/\s+$/, "") + "…"; }),
-             more: Math.max(0, items.length - TODO_SHOW), total: items.length, stale: false, src: src };
+    v = { items: items.slice(0, TODO_SHOW).map(function (x) { return x.length <= 60 ? x : x.slice(0, 59).replace(/\s+$/, "") + "…"; }),
+          more: Math.max(0, items.length - TODO_SHOW), total: items.length, stale: false, t: t || 0 };
+    if (w) v.w = w;
+    return v;
   }
-  function ntfyLatest(src) {   // 讀共用清單最新一則（與後端 syncTodo 相同）；伺服器沒有訊息時不猜，交給後端
-    return withTimeout(12000, function (ok, bad) {
-      fetch(src + "/json?poll=1&since=all", { credentials: "omit", cache: "no-store" }).then(function (r) {
-        if (!r.ok) throw new Error("http " + r.status);
-        return r.text();
-      }).then(function (text) {
-        var latest = null;
-        String(text).split("\n").forEach(function (line) {
-          line = line.trim(); if (!line) return;
-          var o; try { o = JSON.parse(line); } catch (e) { return; }
-          if (o && o.event === "message" && typeof o.message === "string" && (latest === null || (o.time || 0) >= (latest.time || 0))) latest = o;
-        });
-        if (!latest) throw new Error("nomsg");
-        var m = latest.message.trim(); ok(m === CLEAR_TOKEN ? "" : m);
-      }).catch(bad);
-    });
+  function parseNote(text) {
+    var o; try { o = JSON.parse(String(text)); } catch (e) { return null; }
+    if (!o || typeof o.text !== "string") return null;
+    return { text: o.text.replace(/^\s+|\s+$/g, ""), t: typeof o.t === "number" ? o.t : 0 };
   }
-  function ntfyPost(src, note) {   // 整份貼回去；清空要送清除記號（與 clock 編輯頁一致）
+  function b64utf8(s) { return btoa(unescape(encodeURIComponent(s))); }
+  function unb64utf8(s) { return decodeURIComponent(escape(atob(String(s).replace(/\s+/g, "")))); }
+  function hhmm() { var d = new Date(Date.now() + 480 * 60000); function p(n) { return (n < 10 ? "0" : "") + n; } return p(d.getUTCHours()) + ":" + p(d.getUTCMinutes()); }
+  function ghToken() { return String(lsGet(GH.tokenKey) || "").trim(); }
+  function ghFetch(token, method, path, body) {   // 回 { status, json }；網路錯誤或逾時才會 reject
     return withTimeout(15000, function (ok, bad) {
-      fetch(src, { method: "POST", body: note ? note : CLEAR_TOKEN, headers: { "Content-Type": "text/plain; charset=utf-8" }, credentials: "omit" }).then(function (r) {
-        if (!r.ok) { var e = new Error("http " + r.status); e.refused = true; throw e; }
-        ok();
-      }).catch(bad);
+      var init = { method: method, cache: "no-store", credentials: "omit", headers: { "Authorization": "Bearer " + token } };
+      if (body) { init.headers["Content-Type"] = "application/json"; init.body = JSON.stringify(body); }
+      fetch(GH.api + path, init).then(function (r) { return r.text().then(function (t) { var j = null; try { j = JSON.parse(t); } catch (e) { /* 不是 JSON 就算了 */ } ok({ status: r.status, json: j }); }); }).catch(bad);
     });
   }
-  function todoClient(params) {
-    var td = state.data && state.data.todo, src = td && td.src;
-    if (!src) return Promise.reject(new Error("nosrc"));
-    var kind = params.action === "todoDone" ? "done" : "add";
-    return ntfyLatest(src).then(function (note) {
-      var r, removed = null, e;
-      if (kind === "done") {
-        r = nRemove(note, params.i, params.t);
-        if (!r) { e = new Error("bad_index"); e.code = "bad_index"; e.data = { todo: nView(note, src) }; throw e; }   // 畫面過期：不刪別的，回最新清單
-        removed = { i: r.i, line: r.line };
-      } else {
-        if (!String(params.text || "").replace(/\s+/g, "")) { e = new Error("bad_text"); e.code = "bad_text"; throw e; }
-        r = nInsert(note, params.text, params.i);
-        if (!r || r.tooLong) { e = new Error("too_long"); e.code = "too_long"; throw e; }
+  function ghStatusErr(status, what) {
+    if (status === 401 || status === 403 || status === 404) return codeErr("auth");
+    return codeErr("sync_failed", { why: what + " HTTP " + status });
+  }
+  // 讀最新版（含版本號 sha，寫入時帶回去，被別處改過就會被拒絕）。404＝還沒有 note.json（第一次寫入會建立）
+  function ghRead(token) {
+    return ghFetch(token, "GET", "/contents/" + GH.file + "?ref=" + encodeURIComponent(GH.branch) + "&_=" + Date.now(), null).then(function (r) {
+      if (r.status === 404) {   // 授權碼沒有這個專案的權限時，GitHub 也回 404：用專案本身分辨
+        return ghFetch(token, "GET", "", null).then(function (rr) { if (rr.status === 200) return { text: "", t: 0, sha: null }; throw ghStatusErr(rr.status, "read"); });
       }
-      return ntfyPost(src, r.note).catch(function (err) {
-        if (err && err.refused) throw err;   // 伺服器明確拒絕：確定沒寫進去
-        // 不確定有沒有寫進去（逾時、斷線）：再讀一次，內容一樣就算成功；不一樣才換後端做，避免新增變兩筆
-        return ntfyLatest(src).then(function (cur) { if (cur !== r.note) throw err; });
-      }).then(function () { var out = { ok: true, todo: nView(r.note, src), direct: true }; if (removed) out.removed = removed; return out; });
+      if (r.status !== 200 || !r.json || typeof r.json.sha !== "string") throw ghStatusErr(r.status, "read");
+      var n = null; try { n = parseNote(unb64utf8(r.json.content)); } catch (e) { n = null; }
+      if (!n) throw codeErr("sync_failed", { why: "bad note.json" });
+      return { text: n.text, t: n.t, sha: r.json.sha };
     });
   }
-  // 手機自己讀寫失敗（讀不到、被限流、逾時、舊的快取沒有清單位址）→ 改走 Apps Script；內容本身的結果（畫面過期、太長）不用再問後端
-  function todoRun(params) {
-    return todoClient(params).catch(function (e) {
-      if (e && /^(bad_index|bad_text|too_long)$/.test(e.code || "")) throw e;
-      return todoCall(params, 3);
+  function ghWrite(token, sha, text, t) {   // 回 true＝寫進去了；"conflict"＝版本被別處改過
+    var body = { message: "note " + hhmm(), content: b64utf8(JSON.stringify({ t: t, text: text }) + "\n"), branch: GH.branch };
+    if (sha) body.sha = sha;
+    return ghFetch(token, "PUT", "/contents/" + GH.file, body).then(function (r) {
+      if (r.status === 200 || r.status === 201) return true;
+      if (r.status === 409 || r.status === 422) return "conflict";
+      throw ghStatusErr(r.status, "write");
     });
   }
-  // 後端寫不進 ntfy 時，後端會把算好的新內容交回來，一樣由這支手機直接貼進同一個主題
-  function todoDirect(d) {
-    return withTimeout(20000, function (ok, bad) {
-      fetch(d.url, { method: "POST", body: d.body, headers: { "Content-Type": "text/plain; charset=utf-8" }, credentials: "omit" }).then(function (r) {
+  // 做一個動作（done／add）：讀最新 → 改 → 寫回。被別處改過就整個重來（最多 3 次）；
+  // 不確定有沒有寫進去（逾時、斷線）時再讀一次，內容是我們寫的才算成功，避免新增變兩筆
+  function todoClient(params) {
+    var token = ghToken();
+    if (!token) return Promise.reject(codeErr("no_token"));
+    var kind = params.action === "todoDone" ? "done" : "add";
+    function attempt(n) {
+      return ghRead(token).then(function (cur) {
+        var r, removed = null;
+        if (kind === "done") {
+          r = nRemove(cur.text, params.i, params.t);
+          if (!r) throw codeErr("bad_index", { todo: nView(cur.text, cur.t) });   // 畫面過期：不刪別的，回最新清單
+          removed = { i: r.i, line: r.line };
+        } else {
+          if (!String(params.text || "").replace(/\s+/g, "")) throw codeErr("bad_text");
+          r = nInsert(cur.text, params.text, params.i);
+          if (!r || r.tooLong) throw codeErr("too_long");
+        }
+        var t = Math.max(Date.now(), cur.t + 1), w = Date.now();
+        return ghWrite(token, cur.sha, r.note, t).catch(function (err) {
+          if (err && err.code) throw err;   // GitHub 明確拒絕：確定沒寫進去
+          return ghRead(token).then(function (after) { if (after.t !== t || after.text !== r.note) throw err; return true; });
+        }).then(function (res) {
+          if (res === "conflict") { if (n >= 3) throw codeErr("conflict"); return attempt(n + 1); }
+          var out = { ok: true, todo: nView(r.note, t, w) }; if (removed) out.removed = removed; return out;
+        });
+      });
+    }
+    return attempt(1);
+  }
+  // 讀 clock 網站上目前的 note.json（平板讀的同一份）；沒有這個檔案＝還沒人寫過
+  function noteFetch() {
+    return withTimeout(12000, function (ok, bad) {
+      var u = new URL("../" + GH.file, location.href).href + "?_=" + Date.now();
+      fetch(u, { cache: "no-store", credentials: "omit" }).then(function (r) {
+        if (r.status === 404) return { text: "", t: 0 };
         if (!r.ok) throw new Error("http " + r.status);
-        ok({ ok: true, todo: d.todo, removed: d.removed, direct: true });
-      }).catch(bad);
+        return r.text().then(function (t) { var n = parseNote(t); if (!n) throw new Error("bad note"); return n; });
+      }).then(ok, bad);
     });
+  }
+  // 網站上的版本比畫面上的舊、而且畫面上的是這支手機剛寫的（網站還沒發布）：維持畫面
+  function todoHeld(cur, t) { return !!(cur && cur.w && Date.now() - cur.w < WRITE_GRACE_MS && (t || 0) < (cur.t || 0)); }
+  // 開頁、回到前景、更新後：直接讀 note.json 蓋過畫面上的待辦（比等 Apps Script 快，也不會被它卡住）
+  function todoReload() {
+    if (state.demo || !state.data || todoPending) return;
+    noteFetch().then(function (n) {
+      var cur = state.data && state.data.todo;
+      if (!state.data || todoPending || todoHeld(cur, n.t)) return;
+      var v = nView(n.text, n.t);
+      if (cur && JSON.stringify(cur.items) === JSON.stringify(v.items) && cur.total === v.total && !cur.stale && cur.t === v.t) return;   // 沒變就不重畫
+      state.data.todo = v;
+      if (state.data.errors) state.data.errors = state.data.errors.filter(function (x) { return x !== "todo"; });   // 後端讀不到時由這裡補上
+      saveCache(); render();
+    }).catch(function () { /* 讀不到就維持畫面上的 */ });
   }
   // 送出一個動作。只有最後一個動作回來時才用清單覆蓋畫面，避免連續打勾時清單跳回去
   function todoSend(params, onOk, onFail) {
-    todoPending++; params.rid = newId();
-    var p = todoQ.then(function () { return todoRun(params); }).catch(function (e) {
-      if (e && e.code === "sync_failed" && e.data && e.data.direct && e.data.direct.url) return todoDirect(e.data.direct).catch(function () { throw e; });   // 備援也失敗：照原本的「同步失敗」說明
-      throw e;
-    });
+    todoPending++;
+    var p = todoQ.then(function () { return todoClient(params); });
     todoQ = p.catch(function () { /* 失敗不擋後面的動作 */ });
     p.then(function (r) {
       todoPending--;
@@ -944,33 +981,44 @@ a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visibl
       todoPending--;
       if (e && e.code === "bad_index" && e.data && e.data.todo) { todoApply(e.data.todo); render(); toast("這項已在別處處理，清單已更新"); return; }
       onFail(e);
-      // 不確定後端有沒有做完（逾時、斷線、同步失敗…）：過幾秒向後端重新確認，畫面以後端為準
-      if (!(e && /^(unauthorized|bad_action|no_todo|too_long|bad_text)$/.test(e.code || ""))) setTimeout(function () { if (!todoPending && state.cfg && !state.demo) refresh(true); }, 6000);
+      // 不確定有沒有做完（逾時、斷線…）：過幾秒重新讀一次 note.json，畫面以它為準
+      if (!(e && /^(no_token|auth|too_long|bad_text|conflict)$/.test(e.code || ""))) setTimeout(function () { if (!todoPending) todoReload(); }, 6000);
     });
   }
+  // 沒有授權碼就不要先改畫面：直接提示，免得先移除再放回去
+  function todoNeedToken() {
+    if (state.demo || ghToken()) return false;
+    render(); todoFail(codeErr("no_token")); return true;
+  }
   function todoTick(text) {
-    var td = state.data.todo, i = td.items.indexOf(text);
+    var td = state.data.todo, i = td.items.indexOf(text), gone = false, timer;
     if (i < 0) return;
-    setTimeout(function () { todoRemoveLocal(text); saveCache(); render(); }, 340);   // 讓打勾動畫先跑完再移除
+    if (todoNeedToken()) return;
+    timer = setTimeout(function () { gone = true; todoRemoveLocal(text); saveCache(); render(); }, 340);   // 讓打勾動畫先跑完再移除
     if (state.demo) { toast("已完成（示範模式不會儲存）"); return; }
     todoSend({ action: "todoDone", i: i, t: text }, function (r) {
+      clearTimeout(timer);
       var rm = r && r.removed;
       toast("已完成：" + (text.length > 14 ? text.slice(0, 13) + "…" : text), rm ? { label: "復原", fn: function () { todoUndo(rm); } } : null);
     }, function (e) {
-      todoInsertLocal(text, i); saveCache(); render(); toast(todoErr(e));
+      clearTimeout(timer);
+      if (gone) todoInsertLocal(text, i);   // 已經從畫面移除才需要放回去
+      saveCache(); render(); todoFail(e);
     });
   }
   function todoUndo(rm) {
+    if (todoNeedToken()) return;
     todoInsertLocal(rm.line, rm.i); saveCache(); render();
     todoSend({ action: "todoAdd", text: rm.line, i: rm.i }, function () { toast("已復原"); }, function (e) {
-      todoRemoveLocal(todoText(rm.line)); saveCache(); render(); toast(todoErr(e));
+      todoRemoveLocal(todoText(rm.line)); saveCache(); render(); todoFail(e);
     });
   }
   function todoAdd(text) {
+    if (todoNeedToken()) return;
     todoInsertLocal(text, null); saveCache(); render();
     if (state.demo) { toast("已加入（示範模式不會儲存）"); return; }
     todoSend({ action: "todoAdd", text: text }, function () { toast("已加入待辦"); }, function (e) {
-      todoRemoveLocal(todoText(text)); saveCache(); render(); toast(todoErr(e));
+      todoRemoveLocal(todoText(text)); saveCache(); render(); todoFail(e);
     });
   }
   function openTodoAdd() {
@@ -1255,12 +1303,13 @@ a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visibl
     if (state.busy || !state.cfg) return;
     state.busy = true; state.error = null; render();
     call(state.cfg, fresh === true ? { fresh: "1" } : {}).then(function (d) {
-      if (todoPending && state.data && state.data.todo && d.todo) d.todo = state.data.todo;   // 有待辦動作還在路上：先保留畫面上的，等動作完成再以後端為準
+      var cur = state.data && state.data.todo;
+      if (cur && d.todo && (todoPending || todoHeld(cur, d.todo.t))) d.todo = cur;   // 待辦動作還在路上、或網站還沒發布這支手機剛寫的版本：先保留畫面上的
       state.data = d; state.at = Date.now();
       lsSet("brief.cache", JSON.stringify({ at: state.at, data: d }));
     }).catch(function (e) {
       state.error = { code: e && e.code || "net" };
-    }).then(function () { state.busy = false; render(); });
+    }).then(function () { state.busy = false; render(); todoReload(); });
   }
 
   // ---------- 示範資料（網址加 #demo、#demo=rain、#demo=night、#demo=clear 可預覽版面）----------
@@ -1330,12 +1379,13 @@ a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visibl
       var c = jget("brief.cache", null);
       if (c && c.data && c.data.version === 2 && c.data.date === nowTP().date) { state.data = c.data; state.at = c.at; }   // 先秀今天的舊資料，同時在背景更新
       refresh();
+      todoReload();   // 不等 Apps Script：馬上讀 clock 網站上的待辦
     } else render();
   }
   document.addEventListener("visibilitychange", function () {
     if (document.visibilityState !== "visible" || !state.cfg || state.busy || state.view !== "brief") return;
     var stale = !state.data || Date.now() - state.at > STALE_MS || state.data.date !== nowTP().date;
-    if (stale) refresh(); else render();   // 沒過期也重畫一次，讓「現在」標記與已過行程跟上時間
+    if (stale) refresh(); else { render(); todoReload(); }   // 沒過期也重畫一次，讓「現在」標記與已過行程跟上時間；待辦每次回到前景都重讀
   });
   window.addEventListener("hashchange", boot);
 
